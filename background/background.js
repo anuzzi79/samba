@@ -3,6 +3,58 @@ let steps = [];
 let activeTabId = null;
 let composedSteps = null; // stored for the editor to retrieve
 
+// Icon animation state
+let iconInterval = null;
+let iconWobbleAngle = 30; // degrees
+let baseIconBitmap = null;
+
+async function startIconAnimation() {
+  if (iconInterval) clearInterval(iconInterval);
+  
+  if (!baseIconBitmap) {
+    try {
+      const response = await fetch(chrome.runtime.getURL("icons/icon16.png"));
+      const blob = await response.blob();
+      baseIconBitmap = await createImageBitmap(blob);
+    } catch (e) {
+      console.error("Samba: failed to load base icon", e);
+      return;
+    }
+  }
+
+  const canvas = new OffscreenCanvas(16, 16);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+  iconInterval = setInterval(() => {
+    if (!recording) {
+      stopIconAnimation();
+      return;
+    }
+    
+    ctx.clearRect(0, 0, 16, 16);
+    ctx.save();
+    ctx.translate(8, 8);
+    ctx.rotate(iconWobbleAngle * Math.PI / 180);
+    ctx.drawImage(baseIconBitmap, -8, -8, 16, 16);
+    ctx.restore();
+    
+    const imageData = ctx.getImageData(0, 0, 16, 16);
+    chrome.action.setIcon({ imageData });
+    
+    // swap angle
+    iconWobbleAngle = iconWobbleAngle === 30 ? -30 : 30;
+  }, 300); // 300ms wobble
+}
+
+function stopIconAnimation() {
+  if (iconInterval) {
+    clearInterval(iconInterval);
+    iconInterval = null;
+  }
+  // Reset to default
+  chrome.action.setIcon({ path: { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" } }).catch(()=>console.error("Failed to reset icon"));
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "GET_STATE") {
     sendResponse({ recording, stepCount: steps.length });
@@ -18,6 +70,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     steps = [];
     composedSteps = null;
     recording = true;
+    startIconAnimation();
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       if (!tabs[0]) {
         console.error("Samba: no active tab found");
@@ -70,6 +123,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === "STOP_RECORDING") {
     recording = false;
+    stopIconAnimation();
     console.log("Samba: stop recording, steps:", steps.length);
     if (steps.length === 0) {
       try { chrome.runtime.sendMessage({ type: "RECORDING_DONE" }); } catch (e) {}

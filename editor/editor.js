@@ -18,8 +18,9 @@ let spaceDown = false; // Space to pan toggle
 let panStartX = 0, panStartY = 0;
 let panStartPanX = 0, panStartPanY = 0;
 
-// Pen
+// Pen & Arrow
 let currentStroke = null;
+let currentArrow = null;
 
 // Selection rect
 let selRect = null;
@@ -252,6 +253,26 @@ function drawObj(c, obj, forExport) {
       c.lineJoin = "round";
       c.stroke();
       break;
+
+    case "arrow":
+      c.beginPath();
+      c.moveTo(obj.startX, obj.startY);
+      c.lineTo(obj.endX, obj.endY);
+      c.strokeStyle = obj.color;
+      c.lineWidth = obj.lineWidth;
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      c.stroke();
+      
+      const headlen = 12 + obj.lineWidth;
+      const angle = Math.atan2(obj.endY - obj.startY, obj.endX - obj.startX);
+      c.beginPath();
+      c.moveTo(obj.endX, obj.endY);
+      c.lineTo(obj.endX - headlen * Math.cos(angle - Math.PI / 6), obj.endY - headlen * Math.sin(angle - Math.PI / 6));
+      c.moveTo(obj.endX, obj.endY);
+      c.lineTo(obj.endX - headlen * Math.cos(angle + Math.PI / 6), obj.endY - headlen * Math.sin(angle + Math.PI / 6));
+      c.stroke();
+      break;
   }
 }
 
@@ -281,6 +302,14 @@ function getBBox(obj) {
         x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
       }
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    case "arrow": {
+      return {
+        x: Math.min(obj.startX, obj.endX) - obj.lineWidth,
+        y: Math.min(obj.startY, obj.endY) - obj.lineWidth,
+        w: Math.abs(obj.startX - obj.endX) + obj.lineWidth * 2,
+        h: Math.abs(obj.startY - obj.endY) + obj.lineWidth * 2
+      };
     }
   }
   return { x: 0, y: 0, w: 0, h: 0 };
@@ -394,6 +423,12 @@ function applyResize(handle, mx, my) {
         obj.points[j].x = originX + pdx * scale;
         obj.points[j].y = originY + pdy * scale;
       }
+    } else if (obj.type === 'arrow') {
+      obj.lineWidth = Math.max(1, initial.lineWidth * scale);
+      obj.startX = originX + (initial.startX - originX) * scale;
+      obj.startY = originY + (initial.startY - originY) * scale;
+      obj.endX = originX + (initial.endX - originX) * scale;
+      obj.endY = originY + (initial.endY - originY) * scale;
     }
   }
 }
@@ -478,6 +513,17 @@ canvas.addEventListener("mousedown", (e) => {
         points: [{ x, y }],
         color: document.getElementById("pen-color").value,
         lineWidth: parseInt(document.getElementById("pen-size").value)
+      };
+      break;
+    }
+    case "arrow": {
+      currentArrow = {
+        id: uid(),
+        type: "arrow",
+        startX: x, startY: y,
+        endX: x, endY: y,
+        color: document.getElementById("pen-color").value,
+        lineWidth: parseInt(document.getElementById("pen-size").value) + 1
       };
       break;
     }
@@ -592,6 +638,19 @@ canvas.addEventListener("mousemove", (e) => {
     ctx.restore();
   }
 
+  if (currentTool === "arrow" && currentArrow) {
+    currentArrow.endX = x;
+    currentArrow.endY = y;
+    render();
+    
+    // Live preview
+    ctx.save();
+    ctx.translate(panX, panY);
+    ctx.scale(zoom, zoom);
+    drawObj(ctx, currentArrow, false);
+    ctx.restore();
+  }
+
   if (currentTool === "select" && selStart) {
     selRect = {
       x: Math.min(selStart.x, x),
@@ -636,6 +695,14 @@ canvas.addEventListener("mouseup", () => {
       pushUndo();
     }
     currentStroke = null;
+    render();
+  }
+  if (currentTool === "arrow" && currentArrow) {
+    if (Math.hypot(currentArrow.endX - currentArrow.startX, currentArrow.endY - currentArrow.startY) > 5) {
+      objects.push(currentArrow);
+      pushUndo();
+    }
+    currentArrow = null;
     render();
   }
   if (currentTool === "select" && selStart) {
@@ -919,6 +986,80 @@ function exportAll() {
   exportRegion(x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2);
 }
 
+function exportPDFAll() {
+  if (typeof window.jspdf === 'undefined') {
+    alert("jsPDF library not loaded.");
+    return;
+  }
+  const { jsPDF } = window.jspdf;
+  
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const obj of objects) {
+    const bb = getBBox(obj);
+    x0 = Math.min(x0, bb.x); y0 = Math.min(y0, bb.y);
+    x1 = Math.max(x1, bb.x + bb.w); y1 = Math.max(y1, bb.y + bb.h);
+  }
+  if (x0 === Infinity) return;
+  
+  const pad = 24;
+  const rw = x1 - x0 + pad * 2;
+  const rh = y1 - y0 + pad * 2;
+  const rx = x0 - pad;
+  const ry = y0 - pad;
+  
+  const multiPage = confirm("Do you want to split the export into multiple A4 pages?\n\n(Click 'Cancel' to use a SINGLE CONTINUOUS PAGE)");
+
+  const EXPORT_SCALE = 3; 
+  const exp = document.createElement("canvas");
+  exp.width = Math.ceil(rw * EXPORT_SCALE);
+  exp.height = Math.ceil(rh * EXPORT_SCALE);
+  const ec = exp.getContext("2d");
+
+  ec.fillStyle = "#ffffff";
+  ec.fillRect(0, 0, exp.width, exp.height);
+
+  ec.save();
+  ec.scale(EXPORT_SCALE, EXPORT_SCALE);
+  ec.translate(-rx, -ry);
+  for (const obj of objects) drawObj(ec, obj, true);
+  ec.restore();
+  
+  const imgData = exp.toDataURL('image/jpeg', 0.95);
+  
+  setStatus("Generating PDF...");
+  setTimeout(() => {
+    try {
+      if (multiPage) {
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        const pdfWidth = 210;
+        const pdfHeight = 297;
+        const ratio = pdfWidth / exp.width;
+        const totalPdfHeight = exp.height * ratio;
+        
+        let position = 0;
+        while(position < totalPdfHeight) {
+          if (position > 0) pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', 0, -position, pdfWidth, totalPdfHeight);
+          position += pdfHeight;
+        }
+        pdf.save('samba-export.pdf');
+        
+      } else {
+        const pdfWidth = 210;
+        const ratio = pdfWidth / exp.width;
+        const pdfHeight = exp.height * ratio;
+        const pdf = new jsPDF('p', 'mm', [pdfWidth, Math.max(pdfHeight, 10)]);
+        pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+        pdf.save('samba-export.pdf');
+      }
+      setStatus("Exported PDF successfully!");
+    } catch (e) {
+      console.error(e);
+      setStatus("Error exporting PDF");
+    }
+  }, 50);
+}
+
 // ── Undo ───────────────────────────────────────────────
 function pushUndo() {
   const snap = objects.map(o => {
@@ -961,6 +1102,7 @@ document.querySelectorAll(".tool").forEach(btn => {
 
 document.getElementById("btn-delete").addEventListener("click", deleteSelected);
 document.getElementById("btn-undo").addEventListener("click", undo);
+document.getElementById("btn-export-pdf").addEventListener("click", exportPDFAll);
 document.getElementById("btn-export-all").addEventListener("click", exportAll);
 
 function deleteSelected() {
