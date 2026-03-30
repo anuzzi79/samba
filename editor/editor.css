@@ -1,0 +1,101 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  overflow: hidden;
+  background: #2a2a3e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #eee;
+  user-select: none;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #1a1a2e;
+  border-bottom: 1px solid #333;
+  height: 44px;
+  z-index: 100;
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-group.separator {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid #444;
+}
+
+.tool-group.right { margin-left: auto; }
+
+.tool, .action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid #444;
+  border-radius: 6px;
+  background: #2a2a3e;
+  color: #ccc;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.tool:hover, .action:hover { background: #3a3a5e; color: #fff; }
+.tool.active { background: #e94560; color: #fff; border-color: #e94560; }
+
+#pen-color { width: 28px; height: 24px; border: none; padding: 0; cursor: pointer; background: none; }
+#pen-size { width: 60px; accent-color: #e94560; }
+#font-size { background: #2a2a3e; color: #eee; border: 1px solid #444; border-radius: 4px; padding: 2px 4px; }
+
+.status { font-size: 12px; color: #888; }
+
+#viewport {
+  position: relative;
+  width: 100vw;
+  height: calc(100vh - 44px);
+  overflow: hidden;
+  cursor: default;
+  background: #808080;
+}
+
+#canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#context-menu {
+  position: fixed;
+  background: #1a1a2e;
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 4px 0;
+  z-index: 200;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+}
+
+#context-menu.hidden { display: none; }
+
+#context-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  background: none;
+  border: none;
+  color: #eee;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#context-menu button:hover { background: #e94560; }
+#context-menu button.disabled { color: #555; pointer-events: none; }
+#context-menu .separator-line { height: 1px; background: #444; margin: 4px 0; }
